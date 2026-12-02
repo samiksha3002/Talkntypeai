@@ -1,4 +1,6 @@
 import { sanitizeJudgementHtml, escapeJudgementText } from './judgementHtml.js';
+import OriginalCourtPdf from './OriginalCourtPdf.jsx';
+import { partyTitleQuery } from './services/partySearch.js';
 // frontend/src/pages/JudgementsPage.jsx — Light theme, all fixes applied
 
 import React, { useEffect, useState, useCallback, useRef } from 'react';
@@ -144,6 +146,10 @@ const QUICK_TAGS = [
 ];
 
 function AdvancedFilters({ onSearch, onClose }) {
+  const [partyMode, setPartyMode] = useState(false);
+  const [party, setParty] = useState('');
+  const [secondParty, setSecondParty] = useState('');
+  const [partyError, setPartyError] = useState('');
   const [q, setQ]           = useState('');
   const [court, setCourt]   = useState('');
   const [year, setYear]     = useState('');
@@ -154,7 +160,11 @@ function AdvancedFilters({ onSearch, onClose }) {
 
   const apply = () => {
     const parts = [q.trim(), subject.trim(), bench ? `bench "${bench}"` : ''].filter(Boolean);
-    const query = parts.join(' ') || 'judgment';
+    let query = parts.join(' ') || 'judgment';
+    if (partyMode) {
+      try { query = partyTitleQuery(party, secondParty); }
+      catch (err) { setPartyError(err.message); return; }
+    }
     onSearch(query, { court, year });
     onClose();
   };
@@ -177,6 +187,18 @@ function AdvancedFilters({ onSearch, onClose }) {
         </button>
       </div>
 
+      <label style={{ display: 'block', marginBottom: 10 }}>
+        Search by
+        <select style={sel} value={partyMode ? 'party' : 'existing'} onChange={e => { setPartyMode(e.target.value === 'party'); setPartyError(''); }}>
+          <option value="existing">Keywords / existing search</option>
+          <option value="party">Party names</option>
+        </select>
+      </label>
+      {partyMode && <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 12 }}>
+        <label>Party name<input style={inp} value={party} onChange={e => setParty(e.target.value)} /></label>
+        <label>Second party (optional)<input style={inp} value={secondParty} onChange={e => setSecondParty(e.target.value)} /></label>
+      </div>}
+      {partyError && <div role="alert">{partyError}</div>}
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 12 }}>
         {[
           ['Keywords', <input style={inp} value={q} onChange={e => setQ(e.target.value)} placeholder="e.g. bail arrest section..." />],
@@ -203,7 +225,7 @@ function AdvancedFilters({ onSearch, onClose }) {
             width: '100%', height: 32, background: '#B45309', border: 'none',
             borderRadius: 6, color: '#fff', fontSize: 12, fontWeight: 600, cursor: 'pointer',
           }}>Apply Filters</button>],
-        ].map(([label, el], i) => (
+        ].filter(([label]) => !partyMode || !['Keywords', 'Subject', 'Bench Type'].includes(label)).map(([label, el], i) => (
           <div key={i}>
             {label && <div style={{ fontSize: 10, color: '#9CA3AF', marginBottom: 4, textTransform: 'uppercase', letterSpacing: 0.5 }}>{label}</div>}
             {el}
@@ -211,7 +233,7 @@ function AdvancedFilters({ onSearch, onClose }) {
         ))}
       </div>
 
-      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+      {!partyMode && <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
         {QUICK_TAGS.map(tag => (
           <button key={tag} onClick={() => setQ(tag)} style={{
             height: 22, padding: '0 10px', borderRadius: 100,
@@ -219,7 +241,7 @@ function AdvancedFilters({ onSearch, onClose }) {
             fontSize: 11, color: '#6B7280', cursor: 'pointer',
           }}>{tag}</button>
         ))}
-      </div>
+      </div>}
     </div>
   );
 }
@@ -761,6 +783,7 @@ const JudgementsPage = () => {
                   <div style={{ padding: '10px 20px', borderTop: `1px solid ${C.border}`, display: 'flex', gap: 8, flexShrink: 0, background: '#F9FAFB', alignItems: 'center' }}>
                     
                     {/* CHANGED: Opens the print modal instead of printing directly */}
+                    <OriginalCourtPdf key={docDetail.id} doc={docDetail} style={{ ...btnBase, background: C.white, borderColor: C.borderMid, color: C.text2 }} />
                     <button onClick={() => setShowPrintModal(true)} style={{ ...btnBase, background: C.gold, borderColor: C.gold, color: '#fff', fontWeight: 600 }}>
                       <Printer size={13} /> Print / PDF
                     </button>

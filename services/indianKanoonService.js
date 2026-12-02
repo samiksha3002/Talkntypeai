@@ -6,6 +6,8 @@
 
 import axios   from "axios";
 import config  from "../config.js";
+import { PDFDocument } from 'pdf-lib';
+import { cache } from '../middleware/cache.js';
 
 // ── Axios instance ─────────────────────────────────────────────────────────
 const IK = axios.create({
@@ -37,7 +39,8 @@ IK.interceptors.response.use(
   }
 );
 
-// ── Court name → IK doctype code ──────────────────────────────────────────
+// Court codes: https://api.indiankanoon.org/documentation/ (doctypes).
+// Telangana: https://indiankanoon.org/advanced.html (High Courts checkbox).
 const COURT_CODES = {
   "Supreme Court of India"       : "supremecourt",
   "Delhi High Court"             : "delhi",
@@ -60,6 +63,7 @@ const COURT_CODES = {
   "Madhya Pradesh High Court"    : "madhyapradesh",
   "Jammu & Kashmir High Court"   : "jammu",
   "Andhra Pradesh High Court"    : "andhra",
+  "Telangana High Court"         : "telangana",
   "Sikkim High Court"            : "sikkim",
   "Meghalaya High Court"         : "meghalaya",
   "Tripura High Court"           : "tripura",
@@ -77,24 +81,38 @@ async function searchJudgements({ formtext = "", pagenum = 0, filters = {} }) {
 
   // ── Smart query building ──────────────────────────────────────────────────
   const isCaseName = /\bv\.?\s|\bvs\.?\s|\bversus\b/i.test(query);
-  const isCitation = /\b(AIR|SCC|SCR|\d{4}\s+SCC|\d{4}\s+AIR)/i.test(query);
+  // Match the entire citation, never a reporter name inside a larger query.
+  const citationQuery = query.replace(/([()[\]])/g, " $1 ").replace(/\s+/g, " ").trim()
+    .replace(/([([])\s+/g, "$1").replace(/\s+([)\]])/g, "$1");
+  const isCitation = [
+    /^AIR\s+\d{4}\s+[A-Z.]+\s+\d+$/i,
+    /^(?:\(\d{4}\)|\d{4})\s+(?:\d+\s+SCC|SCC\s+(?:\(\d+\)|\d+))\s+\d+$/i,
+    /^(?:\[\d{4}\]|\(\d{4}\)|\d{4})\s+(?:\d+\s+SCR|SCR(?:\s+(?:\(\d+\)|\d+))?)\s+\d+$/i,
+  ].some(pattern => pattern.test(citationQuery));
+  const cleanName = query.replace(/\s*\(\d{4}\)\s*/g, "").trim();
+  // Keep the legacy title shortcut only for plain case names. Explicit query
+  // syntax and quoted phrases must reach IK without being wrapped or stripped.
+  const hasQuerySyntax = /[":()]|\b(?:ANDD?|ORR?|NOTT?|AIR|SCC|SCR)\b/i.test(cleanName);
 
   let formattedQuery = query;
 
-  if (isCaseName && !query.startsWith('"')) {
-    // Remove year in brackets e.g. "(1973)"
-    const cleanName = query.replace(/\s*\(\d{4}\)\s*/g, "").trim();
+  if (isCaseName && !hasQuerySyntax) {
     // Use title: operator for better exact case matching
     formattedQuery = `title:"${cleanName}"`;
   } else if (isCitation) {
-    formattedQuery = `"${query}"`;
+    // cite restricts matches to the document's own citations, unlike a text
+    // phrase search (https://api.indiankanoon.org/documentation/). Keep
+    // citation terms unquoted so reporter order/punctuation need not match.
+    const ownCitationQuery = citationQuery.replace(/[()[\]]/g, "").toUpperCase()
+      .replace(/^AIR (\d{4}) SC (\d+)$/, 'AIR $1 SUPREME COURT $2');
+    formattedQuery = `cite: ${ownCitationQuery}`;
   }
 
   let parts = [formattedQuery].filter(Boolean);
 
   // Court filter
   const courtCode = COURT_CODES[filters.court];
-  if (courtCode) parts.push(`doctype:${courtCode}`);
+  if (courtCode) parts.push(`doctypes:${courtCode}`);
 
   // Year filter
   if (filters.year) {
@@ -130,7 +148,34 @@ async function searchJudgements({ formtext = "", pagenum = 0, filters = {} }) {
 async function getDocument(docid) {
   console.log("[IK] getDocument →", docid);
   const { data } = await IK.post(`/doc/${docid}/`);
+  if (typeof data.courtcopy === 'boolean') cache.set(`courtcopy:${docid}`, data.courtcopy);
   return data;
+}
+
+async function getOriginalPdf(docid) {
+  const unavailable = () => Object.assign(new Error('Original Court PDF is unavailable.'), { status: 404 });
+  if (cache.get(`courtcopy:${docid}`) === false) throw unavailable();
+  const { data } = await IK.post(`/origdoc/${docid}/`);
+  if (data?.courtcopy === false) throw unavailable();
+  if (data?.errmsg || !data || typeof data.doc !== 'string') {
+    throw Object.assign(new Error('Could not retrieve the court original. Please retry.'), { status: 502 });
+  }
+  if (String(data['Content-Type']).split(';')[0].trim().toLowerCase() !== 'application/pdf') {
+    throw Object.assign(new Error('The court original is not a PDF.'), { status: 415 });
+  }
+  const encoded = data.doc.replace(/\s/g, '');
+  if (!encoded || encoded.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) {
+    throw Object.assign(new Error('The court original is not a valid PDF.'), { status: 415 });
+  }
+  const bytes = Buffer.from(encoded, 'base64');
+  try {
+    if (!bytes.subarray(0, 8).toString('ascii').match(/^%PDF-\d\.\d/)) throw new Error('header');
+    const pdf = await PDFDocument.load(bytes);
+    if (pdf.getPageCount() < 1) throw new Error('pages');
+  } catch {
+    throw Object.assign(new Error('The court original is not a valid PDF.'), { status: 415 });
+  }
+  return bytes;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -167,8 +212,10 @@ function normaliseSearchResult(raw) {
 function normaliseDoc(doc) {
   return {
     id       : doc.tid,
+    ...(typeof doc.courtcopy === 'boolean' ? { courtcopy: doc.courtcopy } : {}),
     title    : doc.title     || "Untitled Judgement",
-    citation : extractCitation(doc.title || ""),
+    // Only provider citation metadata or the legacy title fallback; never body/query text.
+    citation : providerOwnCitation(doc) || extractCitation(doc.title || ""),
     court    : doc.docsource || "Unknown Court",
     date     : doc.publishdate || "",
     subject  : doc.categories?.[0] || "General",
@@ -186,6 +233,16 @@ function normaliseDoc(doc) {
 // ─────────────────────────────────────────────────────────────────────────────
 // Helpers
 // ─────────────────────────────────────────────────────────────────────────────
+function providerOwnCitation(doc) {
+  for (const value of [doc.citation, doc.citations]) {
+    if (typeof value === 'string' && value.trim()) return value;
+    if (Array.isArray(value) && value.length && value.every(item => typeof item === 'string')) {
+      return value.filter(item => item.trim()).join('; ');
+    }
+  }
+  return '';
+}
+
 function extractCitation(title = "") {
   const air = title.match(/AIR\s+\d{4}\s+\w+\s+\d+/i);
   const scc = title.match(/\(\d{4}\)\s+\d+\s+SCC\s+\d+/i);
@@ -197,6 +254,7 @@ function extractCitation(title = "") {
 const ikService = {
   searchJudgements,
   getDocument,
+  getOriginalPdf,
   getDocumentFragment,
   normaliseSearchResult,
   normaliseDoc,
