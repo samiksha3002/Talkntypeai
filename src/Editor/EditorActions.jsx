@@ -28,6 +28,7 @@ const EditorActions = ({
   const ocrRef = useRef(null);
   const scanRef = useRef(null); // 🟢 FIX: separate ref for "Scan Document" — was sharing ocrRef, which broke both buttons
   const audioRef = useRef(null);
+  const [audioLanguage, setAudioLanguage] = useState("auto");
   const pdfRef = useRef(null); 
   const saveMenuRef = useRef(null);
 
@@ -133,7 +134,14 @@ const EditorActions = ({
         <AiButton label={isOCRLoading ? "⏳ Extracting..." : "🖼️ Image → Text"} color="purple" onClick={() => !isOCRLoading && ocrRef.current.click()} />
         <input ref={ocrRef} type="file" accept="image/*" hidden onChange={(e) => handleFileSelect(e, uploadOCR, setIsOCRLoading)} />
         <AiButton label={isAudioLoading ? "⏳ Detecting..." : "🎵 Audio → Text"} color="green" onClick={() => !isAudioLoading && audioRef.current.click()} />
-        <input ref={audioRef} type="file" accept="audio/*" hidden onChange={(e) => handleFileSelect(e, uploadAudio, setIsAudioLoading)} />
+        <select aria-label="Audio transcription language" value={audioLanguage} disabled={isAudioLoading} onChange={e => setAudioLanguage(e.target.value)}>
+          <option value="auto">Detect audio language</option>
+          <option value="kn">Kannada (ಕನ್ನಡ)</option>
+          <option value="mr">Marathi</option>
+          <option value="hi">Hindi</option>
+          <option value="en">English</option>
+        </select>
+        <input ref={audioRef} type="file" accept="audio/*" hidden onChange={(e) => handleFileSelect(e, (event, setText, setLoading) => uploadAudio(event, setText, setLoading, undefined, audioLanguage), setIsAudioLoading)} />
         <AiButton label={showChat ? "❌ Close Chat" : "📝 AI Chat"} color="blue" onClick={() => setShowChat(!showChat)} />
         <AiButton label="↔️ Expand" color="green" onClick={() => expandText(manualText, setManualText, setIsTranslating)} />
         <AiButton label="📖 Dictionary" color="purple" onClick={() => setShowDictionary(true)} />

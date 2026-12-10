@@ -8,8 +8,7 @@ import path from "path";
 
 dotenv.config();
 
-const router = express.Router();
-router.use(...aiBudget);
+
 
 // ---------------- CONFIGURATION ----------------
 
@@ -138,7 +137,7 @@ const uploadAudioFile = (req, res, next) => {
 
 // ---------------- WHISPER TRANSCRIPTION ----------------
 
-async function transcribeWithWhisper(file, language) {
+async function transcribeWithWhisper(file, language, client) {
   const fileInfo = getFileInfo(file);
 
   console.log("Whisper transcription started");
@@ -170,7 +169,7 @@ async function transcribeWithWhisper(file, language) {
     }
   }
 
-  const result = await openai.audio.transcriptions.create(params);
+  const result = await client.audio.transcriptions.create(params);
 
   return {
     text: (result.text || "").trim(),
@@ -182,13 +181,16 @@ async function transcribeWithWhisper(file, language) {
 
 // ---------------- TRANSCRIPTION ROUTE ----------------
 
+export function createAudioRouter(client = openai) {
+const router = express.Router();
+router.use(...aiBudget);
 router.post(
   "/transcribe",
   uploadAudioFile,
   job(async (req, res) => {
     try {
       // Check API key
-      if (!process.env.OPENAI_API_KEY) {
+      if (client === openai && !process.env.OPENAI_API_KEY) {
         return res.status(500).json({
           success: false,
           error: "OpenAI API key is missing.",
@@ -224,7 +226,7 @@ router.post(
       inspectAudio(req.file.buffer);
       const transcription = await transcribeWithWhisper(
         req.file,
-        language
+        language, client
       );
 
       if (!transcription.text) {
@@ -259,4 +261,6 @@ router.post(
   })
 );
 
-export default router;
+return router;
+}
+export default createAudioRouter();

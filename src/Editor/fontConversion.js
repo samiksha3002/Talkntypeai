@@ -2,7 +2,31 @@
 import { conversionUnavailable } from '../../utils/legacyFontSupport.js';
 import { defaultTypingFont } from './editorInput.js';
 const copy = value => JSON.parse(JSON.stringify(value));
+async function prepareBatches(values, type, request) {
+  const prepared = new Map();
+  let batch = [], size = 0;
+  const flush = async () => {
+    if (!batch.length) return;
+    const results = await request.batch(batch, type);
+    if (!Array.isArray(results) || results.length !== batch.length) throw new Error('Invalid font conversion batch. Original document was kept.');
+    batch.forEach((value, index) => prepared.set(value, results[index]));
+    batch = []; size = 0;
+  };
+  for (const value of new Set(values)) {
+    if (value.length > 100_000) throw new Error('Text exceeds the 100,000 character limit.');
+    if (batch.length === 500 || size + value.length > 100_000) await flush();
+    batch.push(value); size += value.length;
+  }
+  await flush();
+  return prepared;
+}
 export async function convertFontDelta(delta, conversionType, request) {
+  if (request.batch) {
+    const values = [];
+    await convertFontDelta(delta, conversionType, async value => { values.push(value); return value; });
+    const prepared = await prepareBatches(values, conversionType, request);
+    return convertFontDelta(delta, conversionType, async value => prepared.get(value));
+  }
   // Never convert halves of a Unicode character independently across style runs.
   const text = (delta.ops || []).map(op => typeof op.insert === 'string' ? op.insert : '\ufffc').join('');
   const boundaries = typeof Intl.Segmenter === 'function'
@@ -120,6 +144,24 @@ async function convertKrutiSelection(editor, type, request, { isCurrent, fallbac
   }
   // A collapsed caret targets the document; an expanded range targets selection.
   if (!boundaries.has(start) || !boundaries.has(end)) throw new Error('Selection splits a character cluster. Select the whole character and retry; your document was kept.');
+  // Prefetch unique words in bounded batches, then reuse the existing Delta mapping.
+  const prepared = new Map();
+  if (request.batch) {
+    const words = [];
+    let offset = 0;
+    // Match the same styled slices used below, including words split across styles.
+    for (const op of original.ops) {
+      const length = typeof op.insert === 'string' ? op.insert.length : 1;
+      if (typeof op.insert === 'string' && offset < end && offset + length > start) {
+        const selected = op.insert.slice(Math.max(0, start - offset), Math.min(length, end - offset));
+        words.push(...[...selected.matchAll(/[\u0900-\u097f\ua8e0-\ua8ff]+(?:[\u200c\u200d][\u0900-\u097f\ua8e0-\ua8ff]+)*/gu)].map(match => match[0]));
+      }
+      offset += length;
+    }
+    const results = await prepareBatches(words, type, request);
+    for (const [word, result] of results) prepared.set(word, result);
+  }
+  const convertWord = prepared.size ? value => prepared.get(value) : request;
   const ops = [], changes = [], cache = new Map();
   position = 0;
   for (const op of original.ops) {
@@ -134,7 +176,7 @@ async function convertKrutiSelection(editor, type, request, { isCurrent, fallbac
     let cursor = 0;
     for (const match of selected.matchAll(/[\u0900-\u097f\ua8e0-\ua8ff]+(?:[\u200c\u200d][\u0900-\u097f\ua8e0-\ua8ff]+)*/gu)) {
       append(selected.slice(cursor, match.index));
-      if (!cache.has(match[0])) cache.set(match[0], convertFontDelta({ ops: [{ insert: match[0] }] }, type, request));
+      if (!cache.has(match[0])) cache.set(match[0], convertFontDelta({ ops: [{ insert: match[0] }] }, type, convertWord));
       const result = await cache.get(match[0]);
       const converted = result.delta.ops.map(part => part.insert).join('');
       append(converted, { ...op.attributes, font: 'krutidev' });
@@ -168,4 +210,13 @@ async function convertKrutiSelection(editor, type, request, { isCurrent, fallbac
   editor.setSelection(mappedStart, Math.max(0, Math.min(mapIndex(range.index + range.length), editor.getLength() - 1) - mappedStart), 'silent');
   if (!range.length) defaultTypingFont(editor, { index: mappedStart, length: 0 }, 'user');
   return true;
+}
+
+export async function requestFontBatch(baseUrl, texts, conversionType, { fetcher = fetch, signal } = {}) {
+  const response = await fetcher(baseUrl + '/api/font/batch', { method: 'POST', signal,
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ texts, conversionType }) });
+  if (!(response.headers.get('content-type') || '').includes('application/json')) throw new Error('Font conversion service returned a non-JSON response.');
+  const result = await response.json();
+  if (!response.ok || result.success !== true) throw new Error(result.error || 'Font conversion failed.');
+  return result.convertedTexts;
 }

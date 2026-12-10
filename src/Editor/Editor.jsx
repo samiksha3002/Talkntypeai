@@ -1,7 +1,7 @@
 import { getNodeOrigin } from '../nodeApi.js';
 import { insertSpeech } from './speech.js';
 import { restoreKrutiRootFont, defaultTypingFont } from './editorInput.js';
-import { convertEditorFont, requestFontConversion } from './fontConversion.js';
+import { convertEditorFont, requestFontConversion, requestFontBatch } from './fontConversion.js';
   import React, { useState, useEffect, useRef } from "react";
   import EditorActions from "./EditorActions";
   import EditorTextarea from "./EditorTextarea";
@@ -162,8 +162,10 @@ useEffect(() => {
   const controller = new AbortController();
   const editor = quillRef.current.getEditor();
   setIsConverting(true);
+  const request = (text, type) => requestFontConversion(API_BASE_URL, text, type, { signal: controller.signal });
+  request.batch = (texts, type) => requestFontBatch(API_BASE_URL, texts, type, { signal: controller.signal });
   convertEditorFont(editor, fontConvertCommand.font,
-    (text, type) => requestFontConversion(API_BASE_URL, text, type, { signal: controller.signal }),
+    request,
     { isCurrent: () => active, fallbackRange: lastSelectionRef.current })
     .then(applied => { if (applied && active) {
       onRootFontChange(editor.root.style.fontFamily);

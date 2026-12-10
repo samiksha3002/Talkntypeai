@@ -99,6 +99,23 @@
   /* Body: { text: string, conversionType: string }                      */
   /* ------------------------------------------------------------------ */
 
+  // One bounded unit of CPU work; the shared API limiter still counts each batch.
+  router.post("/batch", (req, res) => {
+    const { texts, conversionType } = req.body || {};
+    const unavailable = conversionUnavailable(conversionType);
+    if (unavailable) return res.status(503).json({ success: false, error: unavailable });
+    if (!Object.hasOwn(SUPPORTED_CONVERSIONS, conversionType) || !Array.isArray(texts) || !texts.length || texts.length > 500 ||
+        texts.some(text => typeof text !== 'string' || !text.trim()) ||
+        texts.reduce((n, text) => n + text.length, 0) > 100_000) {
+      return res.status(400).json({ success: false, error: 'Invalid conversion batch (maximum 500 texts and 100,000 characters).' });
+    }
+    try {
+      return res.json({ success: true, convertedTexts: texts.map(text => convert(conversionType, text)) });
+    } catch {
+      return res.status(500).json({ success: false, error: 'Conversion failed. Original document was kept.' });
+    }
+  });
+
   router.post("/convert", (req, res) => {
     const { conversionType } = req.body;
 

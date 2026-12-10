@@ -112,3 +112,90 @@ test('H3 network and non-JSON HTTP failures reject without a successful conversi
 
 test('H3 literal angle-bracket text cannot be consumed as HTML by forward converters',async()=>{const text=words+' <'+words+'> '+words;const r=await convertFontDelta({ops:[{insert:text},{insert:'\n'}]},'unicode-to-krutidev',async(s,t)=>convert(t,s));assert.equal(r.delta.ops.map(op=>op.insert).join(''),'ueLrs <ueLrs> ueLrs\n')});
 test('H3 formatting inside a Unicode grapheme fails safely before any request or mutation',async()=>{const q=quill({ops:[{insert:'\u0915',attributes:{bold:true}},{insert:'\u093f\n'}]});await assert.rejects(convertEditorFont(q,'unicode-to-krutidev',()=>assert.fail('split grapheme request')),/character cluster/);assert.equal(q.writes,0);assert.deepEqual(q.delta.ops,[{insert:'\u0915',attributes:{bold:true}},{insert:'\u093f\n'}])});
+
+test('multi-page Kruti conversion uses sequential bounded HTTP batches and preserves formatting', async()=>{
+  const {default:express}=await import('express');
+  const {apiLimiter}=await import('../middleware/rateLimiter.js');
+  const {requestFontBatch}=await import('../src/Editor/fontConversion.js');
+  const app=express();app.use(express.json());app.use('/api',apiLimiter);app.use('/api/font',fontRouter);
+  const server=app.listen(0,'127.0.0.1');await new Promise(resolve=>server.once('listening',resolve));
+  try{
+    // 1,201 distinct valid Devanagari runs, separated into paragraphs with mixed styles.
+    const words=Array.from({length:1201},(_,i)=>'अ'+Array.from(i.toString(8),n=>String.fromCharCode(0x915+Number(n))).join(''));
+    const delta={ops:words.flatMap((word,i)=>[{insert:'English '+word+'  ',attributes:{bold:i%2===0}},{insert:'\n',attributes:{align:'right'}}])};
+    delta.ops.push({insert:{image:'synthetic-image'}});
+    const q=quill(delta);let calls=0,active=0;
+    const request=()=>assert.fail('per-word HTTP request');
+    request.batch=async(texts,type)=>{calls++;assert.equal(active++,0);assert(texts.length<=500);try{return await requestFontBatch(`http://127.0.0.1:${server.address().port}`,texts,type);}finally{active--;}};
+    await convertEditorFont(q,'unicode-to-krutidev',request);
+    assert.equal(calls,3);assert.equal(q.writes,1);
+    assert.equal(q.delta.ops.map(op=>typeof op.insert==='string'?op.insert:'\ufffc').join(''),words.map(word=>'English '+convert('unicode-to-krutidev',word)+'  \n').join('')+'\ufffc');
+    assert.equal(q.delta.ops.filter(op=>op.insert==='\n'&&op.attributes?.align==='right').length,words.length);
+    assert.deepEqual(q.delta.ops.at(-1),delta.ops.at(-1));
+  }finally{server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
+});
+test('batch 429 and malformed batch results never retry or commit partial editor changes',async()=>{
+  const {requestFontBatch}=await import('../src/Editor/fontConversion.js');
+  for(const malformed of [false,true]){
+    const q=quill({ops:[{insert:words+'\n',attributes:{bold:true}}]});const before=q.getContents();let calls=0;
+    const request=()=>assert.fail('single request');request.batch=async(texts,type)=>{calls++;return malformed?[]:requestFontBatch('',texts,type,{fetcher:async()=>({ok:false,status:429,headers:new Headers({'content-type':'application/json','Retry-After':'60'}),json:async()=>({error:'Too many requests. Please slow down.'})})});};
+    await assert.rejects(convertEditorFont(q,'unicode-to-krutidev',request));assert.equal(calls,1);assert.equal(q.writes,0);assert.deepEqual(q.getContents(),before);
+  }
+});
+test('font batch endpoint rejects excessive counts and aggregate characters before converting',()=>{
+  const route=fontRouter.stack.find(layer=>layer.route?.path==='/batch').route.stack[0].handle;
+  for(const texts of [Array(501).fill(words),['अ'.repeat(100001)],[''],[null]]){
+    const res={status(code){this.code=code;return this},json(value){this.value=value;return this}};
+    route({body:{texts,conversionType:'unicode-to-krutidev'}},res);assert.equal(res.code,400);assert.equal(res.value.success,false);
+  }
+});
+
+test('multi-page reverse Kruti conversion batches styled lines while preserving whitespace',async()=>{
+  const delta={ops:Array.from({length:600},(_,i)=>[{insert:'ueLrs '+i,attributes:{bold:true}},{insert:'\n',attributes:{list:'bullet'}}]).flat()};
+  let calls=0;
+  const request=()=>assert.fail('per-line request');request.batch=async(texts,type)=>{calls++;assert(texts.length<=500);return texts.map(text=>convert(type,text));};
+  const result=await convertFontDelta(delta,'krutidev-to-unicode',request);
+  assert.equal(calls,2);assert.equal(result.delta.ops.filter(op=>op.insert==='\n').length,600);
+  assert.deepEqual(result.delta.ops.map(op=>op.attributes),delta.ops.map(op=>op.attributes));
+});
+
+test('batching preserves a word across inline style boundaries',async()=>{
+  const delta={ops:[{insert:'नम',attributes:{bold:true}},{insert:'स्ते',attributes:{italic:true}},{insert:'\n'}]};
+  const request=async(text,type)=>convert(type,text);
+  const expected=quill(delta);await convertEditorFont(expected,'unicode-to-krutidev',request);
+  const actual=quill(delta);request.batch=async(texts,type)=>texts.map(text=>convert(type,text));
+  await convertEditorFont(actual,'unicode-to-krutidev',request);assert.deepEqual(actual.getContents(),expected.getContents());
+});
+test('five and ten page-sized documents retain paragraphs, lists, styles, English and embeds',async()=>{
+  for(const pages of [5,10]){
+    // 300 Hindi words/page, 30 paragraphs/page: page-sized synthetic content, no rendering assumption.
+    const ops=Array.from({length:pages*30},(_,i)=>[{insert:('नमस्ते न्यायालय अर्ज मराठी हिंदी '.repeat(2))+'English  ',attributes:{bold:i%2===0,color:'#123456'}},{insert:'\n',attributes:{list:'bullet'}}]).flat();
+    ops.push({insert:{image:'synthetic'}});const original={ops};const q=quill(original);let count=0;
+    const request=()=>assert.fail('per word');request.batch=async(texts,type)=>{count++;return texts.map(text=>convert(type,text));};
+    await convertEditorFont(q,'unicode-to-krutidev',request);assert.equal(count,1);assert.equal(q.writes,1);
+    assert.equal(q.delta.ops.filter(op=>op.insert==='\n'&&op.attributes?.list==='bullet').length,pages*30);
+    assert.equal(q.delta.ops.filter(op=>typeof op.insert==='string'&&op.insert.includes('English')).length,pages*30);
+    assert.deepEqual(q.delta.ops.at(-1),original.ops.at(-1));
+    assert(q.delta.ops.filter(op=>op.attributes?.font==='krutidev').every(op=>op.attributes.color==='#123456'));
+  }
+});
+test('later batch failure preserves all original text, selection and history',async()=>{
+  const delta={ops:[{insert:Array.from({length:501},(_,i)=>'अ'+Array.from(i.toString(8),n=>String.fromCharCode(0x915+Number(n))).join('')).join(' ')+'\n',attributes:{bold:true}}]};
+  const q=quill(delta),before=q.getContents(),range=clone(q.range);let calls=0;
+  q.history.cutoff=()=>assert.fail('history mutated');const request=()=>assert.fail();request.batch=async(texts,type)=>{if(++calls===2)throw Error('429');return texts.map(text=>convert(type,text));};
+  await assert.rejects(convertEditorFont(q,'unicode-to-krutidev',request),/429/);assert.equal(calls,2);assert.equal(q.writes,0);assert.deepEqual(q.getContents(),before);assert.deepEqual(q.range,range);
+});
+test('real shared limiter blocks batch requests at 100/minute with Retry-After',async()=>{
+  const {default:express}=await import('express');const {apiLimiter}=await import('../middleware/rateLimiter.js');
+  const app=express();app.use(express.json());app.use('/api',apiLimiter);app.use('/api/font',fontRouter);
+  const server=app.listen(0,'127.0.0.1');await new Promise(resolve=>server.once('listening',resolve));
+  try{
+    const url=`http://127.0.0.1:${server.address().port}/api/font/batch`;let blocked=false;
+    for(let i=0;i<101;i++){
+      const response=await fetch(url,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({texts:['नमस्ते'],conversionType:'unicode-to-krutidev'})});
+      if(response.status===429){assert(Number(response.headers.get('Retry-After'))>0);blocked=true;break;}
+      assert.equal(response.status,200);
+    }
+    assert.equal(blocked,true);
+  }finally{server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
+});
