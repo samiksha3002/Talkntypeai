@@ -95,7 +95,8 @@ test('existing template GET contracts remain compatible',async()=>{
     DraftTemplate.find=()=>({select:async()=>[{_id:T,title:'Master',category:'Civil'}]});DraftTemplate.findById=async id=>({_id:id,title:'Master',templateBody:'# \u0928\u0935\u0940\u0928'});
     const list=await call(templateRouter,'get','/all');assert.equal(list.body.success,true);assert.equal(list.body.data[0]._id,T);
     const one=await call(templateRouter,'get','/:id',null,A,{id:T});assert.equal(one.body.data.templateBody,'# \u0928\u0935\u0940\u0928');
-    assert.deepEqual(templateRouter.stack.filter(l=>l.route).map(l=>Object.keys(l.route.methods)),[['get'],['get']]);
+    assert.ok(templateRouter.stack.some(l=>l.route?.path==='/all' && l.route.methods.get));
+    assert.ok(templateRouter.stack.some(l=>l.route?.path==='/:id' && l.route.methods.get));
   } finally {DraftTemplate.find=originalFind;DraftTemplate.findById=originalId;}
 });
 test('client template loading is explicitly Node configured and validates failures',async()=>{

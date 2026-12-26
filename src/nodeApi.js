@@ -8,7 +8,8 @@ export function normalizeNodeApi(base, origin = globalThis.location?.origin) {
   if (url.username || url.password || url.search || url.hash || !['', '/', '/api', '/api/'].includes(url.pathname)) throw new Error('Invalid Node API configuration. Use an origin or origin/api without credentials.');
   return url.origin + '/api';
 }
-export function createNodeApiResolver({ env = {}, origin, fetcher = (...args) => fetch(...args) } = {}) {
+/** @param {{env?:Record<string,string>,origin?:string,fetcher?:typeof fetch}} options */
+export function createNodeApiResolver({ env = {}, origin, fetcher = (input, init) => fetch(input, init) } = {}) {
   let runtime;
   return async () => {
     const explicit = env.VITE_DRAFT_API_URL || env.VITE_API_URL;

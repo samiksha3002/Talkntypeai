@@ -1,0 +1,14 @@
+{
+ "compilerOptions": {
+   "allowJs": true, "checkJs": true, "noEmit": true, "strict": false,
+   "skipLibCheck": true, "target": "ES2022", "module": "ESNext",
+   "moduleResolution": "Bundler", "jsx": "react", "esModuleInterop": true,
+   "resolveJsonModule": true, "types": ["vite/client"]
+ },
+ "files": [
+   "src/Features/LegalHubMain/NativeDraftEditor.jsx",
+   "src/Features/LegalHubMain/DraftDownload.jsx",
+   "src/Features/LegalHubMain/pages/DraftCreate.jsx",
+   "src/Features/LegalHubMain/pages/DraftStudio.jsx"
+ ]
+}

@@ -3,6 +3,9 @@ import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { marked } from 'marked';
 import DOMPurify from 'dompurify';
 import DraftSignIn from '../DraftSignIn.jsx';
+import NativeDraftEditor from '../NativeDraftEditor.jsx';
+import DraftDownload from '../DraftDownload.jsx';
+import { NATIVE_PREFIX } from '../../../../utils/nativeDraft.js';
 import { recoveryKey, rememberDraft, recoverDraft, recoverSaver, forgetDraft } from '../draftRecovery.js';
 import { draftRequest, DraftSaver, validDocument, getDraftSession } from '../draftClient.js';
 import { sanitizeDraftHtml } from '../../../../utils/draftHtml.js';
@@ -137,6 +140,7 @@ export default function DraftCreate() {
     }
 
     if (!template) return <main className="p-8"><p role="alert">{error}</p><DraftSignIn onSuccess={() => setRetry(n => n + 1)} /><button onClick={() => setRetry(n => n + 1)}>Retry</button> <button onClick={() => leave('/draft-studio')}>Draft Studio</button></main>;
+    if (template.nativeFile || template.content?.startsWith(NATIVE_PREFIX)) return <NativeDraftEditor key={template._id} document={template}/>;
     return (
       <div className="min-h-screen bg-slate-50 px-4 py-8 md:px-8">
         <div className="mx-auto max-w-6xl">
@@ -186,6 +190,7 @@ export default function DraftCreate() {
                 </p>
               </div>
 
+              <DraftDownload getContent={() => editorRef.current?.innerHTML || ''} title={documentType}/>
               <button
                 type="button"
                 onClick={handleSaveDraft}
@@ -257,6 +262,7 @@ export default function DraftCreate() {
                   Cancel
                 </button>
 
+                <DraftDownload getContent={() => editorRef.current?.innerHTML || ''} title={documentType}/>
                 <button
                   type="button"
                   onClick={handleSaveDraft}

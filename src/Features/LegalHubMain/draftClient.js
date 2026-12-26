@@ -28,7 +28,11 @@ export function readDraftSession() {
 export function getDraftSession() {
   try { return readDraftSession(); } catch { return null; }
 }
-export function createDraftClient({ base, fetcher = (...args) => fetch(...args), token = readDraftSession } = {}) {
+/**
+ * @param {{base?:string,fetcher?:typeof fetch,token?:()=>string|null}} options
+ * @returns {(path:string, options?:{method?:string,body?:any,signal?:AbortSignal,publicRequest?:boolean})=>Promise<any>}
+ */
+export function createDraftClient({ base, fetcher = (input, init) => fetch(input, init), token = readDraftSession } = {}) {
   return async (path, { method = 'GET', body, signal, publicRequest = false } = {}) => {
     const api = resolveDraftApi(base);
     const session = publicRequest ? null : token();
@@ -60,7 +64,12 @@ export function validDocument(d) {
     typeof d.title === 'string' && typeof d.content === 'string' && Number.isSafeInteger(d.revision) && d.revision > 0;
 }
 export class DraftSaver {
-  constructor(request, document = null) { this.request = request; this.document = document; this.pending = null; this.busy = false; }
+  constructor(request, document = null) {
+    this.request = request; this.document = document;
+    /** @type {{path:string,method:string,body:Record<string,any>}|null} */
+    this.pending = null;
+    this.busy = false;
+  }
   async save(fields) {
     if (this.busy) throw new Error('A save is already in progress.');
     this.busy = true;

@@ -1,6 +1,7 @@
 // Canonical, deliberately restricted legal-document HTML. No active content or URLs.
 const tags = new Set('p br div span strong b em i u s strike h1 h2 h3 h4 h5 h6 ol ul li blockquote pre code hr table thead tbody tfoot tr th td sup sub'.split(' '));
 const voidTags = new Set(['br', 'hr']);
+/** @param {string} value */
 function safeStyle(value) {
   // Decode only quote entities before CSS validation. Keep delimiters/URLs encoded
   // and rejected. The outer style attribute is always double-quoted on output.
@@ -11,6 +12,7 @@ function safeStyle(value) {
     const name = part.slice(0, pos).trim().toLowerCase();
     const v = part.slice(pos + 1).trim();
     if (pos < 0 || !/^[a-zA-Z0-9 #.,%()'"-]+$/.test(v)) return '';
+    /** @type {Record<string, RegExp>} */
     const rules = {
       'text-align': /^(left|right|center|justify)$/,
       'font-weight': /^(normal|bold|[1-9]00)$/,
@@ -35,6 +37,7 @@ function safeStyle(value) {
     return Object.hasOwn(rules, name) && v.length <= 100 && rules[name].test(v) ? name + ':' + v.replaceAll('"', '&quot;') : '';
   }).filter(Boolean).join(';');
 }
+/** @param {string} html */
 export function sanitizeDraftHtml(html) {
   let output = '';
   for (const token of html.match(/<[^>]*>|[^<]+|</g) || []) {

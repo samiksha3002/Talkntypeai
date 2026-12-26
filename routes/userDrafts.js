@@ -5,6 +5,8 @@ import DraftTemplate from '../models/DraftTemplate.js';
 import DraftSession from '../models/DraftSession.js';
 import { requireDraftAuth, tokenHash } from '../middleware/draftAuth.js';
 import { sanitizeDraftHtml } from '../utils/draftHtml.js';
+import { motorTemplate } from '../services/motorClaimTemplates.js';
+import { decodeNativeDraft } from '../utils/nativeDraft.js';
 const id = value => typeof value === 'string' && /^[a-f0-9]{24}$/i.test(value);
 const key = value => typeof value === 'string' && /^[a-zA-Z0-9_-]{16,100}$/.test(value);
 const hash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -18,6 +20,9 @@ function validate(body, creating) {
     (body.category !== undefined && (typeof body.category !== 'string' || body.category.length > 200)) || !key(body.operationId)) throw new Error('Invalid draft fields or document exceeds 1 MB.');
   if (creating ? !id(body.templateId) : !Number.isSafeInteger(body.revision) || body.revision < 1) throw new Error('Invalid template or revision.');
   const content = sanitizeDraftHtml(body.content);
+  const native = decodeNativeDraft(content);
+  if (native && (!motorTemplate(native.templateId) || Object.keys(native.values).some(k=>!Object.hasOwn(motorTemplate(native.templateId).fields,k)) || (creating && native.templateId !== body.templateId))) throw new Error('Invalid source document fields or template.');
+  if (creating && motorTemplate(body.templateId) && !native) throw new Error('Source templates require structured case fields.');
   if (!content.replace(/<[^>]*>|&nbsp;|&#160;/g, '').trim()) throw new Error('Document cannot be empty.');
   return { title: body.title.trim(), category: body.category || '', content };
 }
@@ -57,7 +62,7 @@ export function createUserDraftRouter({ drafts = UserDraft, templates = DraftTem
       if (drafts.init) await drafts.init();
       let draft = await drafts.findOne(filter);
       if (!draft) {
-        if (!await templates.exists({ _id: req.body.templateId })) return res.status(404).json({ success: false, error: 'Template not found.' });
+        if (!motorTemplate(req.body.templateId) && !await templates.exists({ _id: req.body.templateId })) return res.status(404).json({ success: false, error: 'Template not found.' });
         // Deterministic creation identity also protects retries when autoIndex is disabled.
         const creationId = createHash('sha256').update(String(req.draftOwnerId) + ':' + req.body.operationId).digest('hex').slice(0, 24);
         try { draft = await drafts.create({ _id: creationId, ...fields, ...filter, templateId: req.body.templateId, creationHash, revision: 1 }); }
@@ -75,6 +80,9 @@ export function createUserDraftRouter({ drafts = UserDraft, templates = DraftTem
     const filter = { _id: req.params.id, ownerId: req.draftOwnerId };
     const lastHash = hash({ ...fields, revision: req.body.revision });
     try {
+      const existing = await drafts.findOne(filter);
+      if (!existing) return res.status(404).json({ success: false, error: 'Draft not found.' });
+      if (motorTemplate(existing.templateId) && decodeNativeDraft(fields.content)?.templateId !== String(existing.templateId)) return res.status(400).json({success:false,error:'Source legal wording is locked. Edit the case fields only.'});
       let draft = await drafts.findOneAndUpdate({ ...filter, revision: req.body.revision },
         { $set: { ...fields, lastOperation: req.body.operationId, lastHash }, $inc: { revision: 1 } }, { new: true, runValidators: true });
       if (!draft) {

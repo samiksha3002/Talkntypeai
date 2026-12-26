@@ -1,0 +1,12 @@
+{
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": true,
+    "noEmit": true,
+    "strict": true,
+    "skipLibCheck": true,
+    "target": "ES2022",
+    "module": "NodeNext"
+  },
+  "files": ["utils/nativeDraft.js", "utils/draftHtml.js", "services/motorClaimTemplates.js", "services/draftExport.js"]
+}

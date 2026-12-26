@@ -1,0 +1,118 @@
+{
+  "sourceSHA256": "f024b5e8c16fb9fb2de013153d0889c5538484471b7346b2a4792ab59e19a650",
+  "storedSourcePages": 31,
+  "bodyElements": 813,
+  "coverage": [
+    {
+      "title": "Application under Section 166 with verification and cover sheet",
+      "bodyRange": [
+        0,
+        265
+      ],
+      "fieldOccurrences": 119,
+      "textRoundTrip": "passed",
+      "formattingStructure": "passed",
+      "protectedStructureSHA256": "118ab2b4e08344cc4435e99f93f997887c8e46073f06d8c3d6335902f42761d4"
+    },
+    {
+      "title": "Affidavit of Legal Heirs",
+      "bodyRange": [
+        265,
+        315
+      ],
+      "fieldOccurrences": 24,
+      "textRoundTrip": "passed",
+      "formattingStructure": "passed",
+      "protectedStructureSHA256": "a75d535fba712fae34b3a80175880bdfa8776cd6ee140d5bbf44a315add82427"
+    },
+    {
+      "title": "Vakalatnama",
+      "bodyRange": [
+        315,
+        384
+      ],
+      "fieldOccurrences": 24,
+      "textRoundTrip": "passed",
+      "formattingStructure": "passed",
+      "protectedStructureSHA256": "5ff5b3100f1768021dc9bc0710edca23adc10b221b221b17b514ab2def3993e0"
+    },
+    {
+      "title": "Application for Permission to Appoint Advocate",
+      "bodyRange": [
+        384,
+        438
+      ],
+      "fieldOccurrences": 17,
+      "textRoundTrip": "passed",
+      "formattingStructure": "passed",
+      "protectedStructureSHA256": "040e5d869997a3b7209e463393508dc0bd3a44c91887e03deb4a9f59044f32eb"
+    },
+    {
+      "title": "List of Documents",
+      "bodyRange": [
+        438,
+        509
+      ],
+      "fieldOccurrences": 8,
+      "textRoundTrip": "passed",
+      "formattingStructure": "passed",
+      "protectedStructureSHA256": "842be5cd4ac90de7002605a29c6249d08a31a3c7c4ea7309a55401fdda02afe0"
+    },
+    {
+      "title": "Photo Certificate",
+      "bodyRange": [
+        509,
+        567
+      ],
+      "fieldOccurrences": 9,
+      "textRoundTrip": "passed",
+      "formattingStructure": "passed",
+      "protectedStructureSHA256": "648e803bf564de629f9fb826d87d2151963b9b02ca802dfcbecaa9fc21cd4aeb"
+    },
+    {
+      "title": "Affidavit cum Declaration",
+      "bodyRange": [
+        567,
+        615
+      ],
+      "fieldOccurrences": 27,
+      "textRoundTrip": "passed",
+      "formattingStructure": "passed",
+      "protectedStructureSHA256": "c3995f51df830179b5993938d4780e90c50a5bec3b1a541f78c464c232da002b"
+    },
+    {
+      "title": "Memo of Address",
+      "bodyRange": [
+        615,
+        683
+      ],
+      "fieldOccurrences": 14,
+      "textRoundTrip": "passed",
+      "formattingStructure": "passed",
+      "protectedStructureSHA256": "7604377fc33566b05b589e22fe78a3f79ae9fca8d424a10fda163ab516a4782d"
+    },
+    {
+      "title": "Undertaking",
+      "bodyRange": [
+        683,
+        750
+      ],
+      "fieldOccurrences": 10,
+      "textRoundTrip": "passed",
+      "formattingStructure": "passed",
+      "protectedStructureSHA256": "b924e92f6dc73ddc04f3b8e40c163a6de930696f6a8de09ce03ff048d7a6796d"
+    },
+    {
+      "title": "Affidavit for Jurisdiction",
+      "bodyRange": [
+        750,
+        812
+      ],
+      "fieldOccurrences": 27,
+      "textRoundTrip": "passed",
+      "formattingStructure": "passed",
+      "protectedStructureSHA256": "3cf13156f4d0395b9ddab4cfc2a70412d6dd9f9f16d91074de3f06ee8d3297d4"
+    }
+  ],
+  "allBodyElementsIncluded": true
+}

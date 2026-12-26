@@ -132,6 +132,10 @@ import { draftRequest } from '../draftClient.js';
     const navigate = useNavigate();
     const [search, setSearch] = useState("");
     const [selectedSection, setSelectedSection] = useState(null);
+    const [showMotorClaims, setShowMotorClaims] = useState(false);
+    useEffect(() => {
+      if (showMotorClaims) document.getElementById('motor-claim-templates')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, [showMotorClaims]);
 
     // Yahan hum Database wale drafts ko store karenge ID match karne ke liye
     const [dbDrafts, setDbDrafts] = useState([]);
@@ -163,6 +167,7 @@ import { draftRequest } from '../draftClient.js';
         section.documents.map((document) => ({
           document,
           section: section.title,
+          template: null,
         }))
       );
       return [
@@ -238,9 +243,10 @@ import { draftRequest } from '../draftClient.js';
 
         {!loading && !loadError && dbDrafts.length > 0 && <section className="draft-section">
           <h3>Available Templates</h3>
-          <div className="document-grid">{dbDrafts.map(template => <DocumentCard key={template._id}
+          <div className="document-grid"><DocumentCard available document="Motor Accident and Claim" section="Source document templates" onClick={() => setShowMotorClaims(value => !value)} />{dbDrafts.filter(template => template.category !== 'Motor Accident and Claim').map(template => <DocumentCard key={template._id}
             available={/^[a-f0-9]{24}$/i.test(template._id || '')} availability="Template unavailable" document={template.title} section={template.category} onClick={() => openTemplate(template)} />)}</div>
         </section>}
+        {showMotorClaims && <section id="motor-claim-templates" className="draft-section"><h3>Motor Accident and Claim</h3><div className="document-grid">{dbDrafts.filter(template => template.category === 'Motor Accident and Claim').map(template => <DocumentCard key={template._id} available document={template.title} section={template.category} onClick={() => openTemplate(template)}/>)}</div></section>}
         {/* SEARCH */}
         <div className="draft-search">
           <span className="search-icon">⌕</span>
@@ -364,7 +370,7 @@ import { draftRequest } from '../draftClient.js';
     );
   }
 
-  function DocumentCard({ document, section, mostUsed, onClick, available, availability }) {
+  function DocumentCard({ document, section, mostUsed = false, onClick, available, availability = 'Template unavailable' }) {
     return (
       <button
         className="draft-document-card"
