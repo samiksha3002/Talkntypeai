@@ -30,7 +30,10 @@ test('template matching normalizes whitespace/case but never aliases different l
   const templates=[{_id:'a'.repeat(24),title:' Regular   Bail Application '},{_id:'b'.repeat(24),title:'Rent Agreement'}];
   assert.equal(findCatalogTemplate(templates,'regular bail application')._id,'a'.repeat(24));
   assert.equal(findCatalogTemplate(templates,'Anticipatory Bail Application'),null);
-  assert.equal(findCatalogTemplate([...templates,{...templates[0],_id:'c'.repeat(24)}],'regular bail application'),null);
+  const duplicate={...templates[0],_id:'c'.repeat(24),category:'Court Applications'};
+  assert.equal(findCatalogTemplate([...templates,duplicate],'regular bail application'),templates[0]);
+  assert.equal(findCatalogTemplate([...templates,duplicate],'regular bail application','Court Applications'),duplicate);
+  assert.equal(findCatalogTemplate([...templates,duplicate],'Anticipatory Bail Application','Court Applications'),null);
 });
 test('checked-in production routing agrees with confirmed Node origin, without provider credentials', () => {
   const env=fs.readFileSync('.env.production','utf8');const config=JSON.parse(fs.readFileSync('public/config.json','utf8'));const vercel=JSON.parse(fs.readFileSync('vercel.json','utf8'));

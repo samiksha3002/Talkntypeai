@@ -185,9 +185,9 @@ import { draftRequest } from '../draftClient.js';
     }, [search, allDocuments]);
 
     // Click handler me hum title ko DB drafts se match karenge taaki _id mil sake
-    const handleDocumentClick = (documentTitle) => {
+    const handleDocumentClick = (documentTitle, section) => {
     if (loading || loadError) return;
-    const foundInDb = findCatalogTemplate(dbDrafts, documentTitle);
+    const foundInDb = findCatalogTemplate(dbDrafts, documentTitle, section);
     if (!foundInDb) return;
 
     openTemplate(foundInDb);
@@ -203,9 +203,9 @@ import { draftRequest } from '../draftClient.js';
     });
   };
 
-    const cardState = document => ({
-      available: !loading && !loadError && !!findCatalogTemplate(dbDrafts, document),
-      availability: loading ? 'Loading templates...' : loadError ? 'Catalog unavailable' : dbDrafts.some(template => templateTitleKey(template.title) === templateTitleKey(document)) ? 'Choose from Available Templates' : 'Template unavailable',
+    const cardState = (document, section) => ({
+      available: !loading && !loadError && !!findCatalogTemplate(dbDrafts, document, section),
+      availability: loading ? 'Loading templates...' : loadError ? 'Catalog unavailable' : 'Template unavailable',
     });
     return (
       <div className="draft-page">
@@ -312,7 +312,7 @@ import { draftRequest } from '../draftClient.js';
                   return (
                     <DocumentCard
                       key={`${document}-${index}`}
-                      {...cardState(document)}
+                      {...cardState(document, section?.title)}
                       document={document}
                       section={section?.title}
                       mostUsed
@@ -354,7 +354,7 @@ import { draftRequest } from '../draftClient.js';
                       .map((document, index) => (
                         <DocumentCard
                           key={`${document}-${index}`}
-                          {...cardState(document)}
+                          {...cardState(document, section?.title)}
                           document={document}
                           section={section.title}
                           onClick={handleDocumentClick}
